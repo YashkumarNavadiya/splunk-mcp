@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "splunk-mcp"
+version = "0.1.0"
+description = "Token-efficient, zero-dependency Model Context Protocol (MCP) server for Splunk Enterprise & Splunk Cloud REST API"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Yashkumar Navadiya"}]
+keywords = ["splunk", "mcp", "siem", "logs", "security", "observability"]
+dependencies = []
+
+[project.scripts]
+splunk-mcp = "splunk_mcp.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
