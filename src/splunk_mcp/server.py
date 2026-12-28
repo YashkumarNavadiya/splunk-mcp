@@ -25,20 +25,33 @@ TOOLS: list[dict[str, Any]] = [
     _tool("splunk_status", "Check Splunk REST API connectivity and server info", {}),
     _tool(
         "splunk_search",
-        "Run SPL queries: oneshot, create_job, job_status, job_results",
+        "Run SPL queries & manage jobs: oneshot, create_job, job_status, job_results, cancel_job, list_jobs, list_sourcetypes",
         {
-            "action": {"type": "string", "enum": ["oneshot", "create_job", "job_status", "job_results"]},
+            "action": {
+                "type": "string",
+                "enum": ["oneshot", "create_job", "job_status", "job_results", "cancel_job", "list_jobs", "list_sourcetypes"],
+            },
             "params": {"type": "object", "default": {}},
         },
         ["action"],
     ),
     _tool(
         "splunk_admin",
-        "Splunk admin & alerts: list_indexes, list_saved_searches, run_saved_search, list_apps, list_fired_alerts",
+        "Admin, alerts, dashboards & HEC: list_indexes, list_saved_searches, run_saved_search, list_apps, list_fired_alerts, list_dashboards, list_lookups, list_users, send_hec_event",
         {
             "action": {
                 "type": "string",
-                "enum": ["list_indexes", "list_saved_searches", "run_saved_search", "list_apps", "list_fired_alerts"],
+                "enum": [
+                    "list_indexes",
+                    "list_saved_searches",
+                    "run_saved_search",
+                    "list_apps",
+                    "list_fired_alerts",
+                    "list_dashboards",
+                    "list_lookups",
+                    "list_users",
+                    "send_hec_event",
+                ],
             },
             "params": {"type": "object", "default": {}},
         },
@@ -85,10 +98,37 @@ def _splunk_request(path: str, method: str = "GET", form: dict[str, Any] | None 
     req = urllib.request.Request(url, data=data, headers=headers, method=method)  # nosec B310 - validated http/https scheme
     try:
         with urllib.request.urlopen(req, context=ctx, timeout=60) as resp:  # nosec B310
-            return json.loads(resp.read().decode("utf-8"))
+            raw = resp.read().decode("utf-8").strip()
+            return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")[:500]
         raise RuntimeError(f"Splunk HTTP {exc.code}: {body}") from exc
+
+
+def _send_hec_event(params: dict[str, Any]) -> dict[str, Any]:
+    hec_url = os.environ.get("SPLUNK_HEC_URL", "").strip().rstrip("/")
+    hec_token = os.environ.get("SPLUNK_HEC_TOKEN", "").strip()
+    if not hec_url or not hec_token:
+        raise RuntimeError("SPLUNK_HEC_URL and SPLUNK_HEC_TOKEN must be set for send_hec_event")
+    if not (hec_url.startswith("https://") or hec_url.startswith("http://")):
+        raise ValueError("SPLUNK_HEC_URL must start with https:// or http://")
+    verify = os.environ.get("SPLUNK_VERIFY_SSL", "true").strip().lower() not in ("0", "false", "no")
+    ctx = ssl.create_default_context()
+    if not verify:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    payload: dict[str, Any] = {"event": params["event"]}
+    for k in ("index", "sourcetype", "source", "host"):
+        if k in params:
+            payload[k] = params[k]
+    req = urllib.request.Request(  # nosec B310 - validated http/https scheme
+        f"{hec_url}/services/collector/event",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": f"Splunk {hec_token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, context=ctx, timeout=30) as resp:  # nosec B310
+        return json.loads(resp.read().decode("utf-8"))
 
 
 def _dispatch_tool(name: str, args: dict[str, Any]) -> Any:
@@ -146,6 +186,15 @@ def _dispatch_tool(name: str, args: dict[str, Any]) -> Any:
             data = _splunk_request(f"/services/search/jobs/{sid}/results?count={count}&offset={offset}")
             results = data.get("results", [])
             return {"sid": p["sid"], "count": len(results), "results": results}
+        if act == "cancel_job":
+            sid = urllib.parse.quote(str(p["sid"]), safe="")
+            return _splunk_request(f"/services/search/jobs/{sid}/control", method="POST", form={"action": "cancel"})
+        if act == "list_jobs":
+            data = _splunk_request(f"/services/search/jobs?count={int(p.get('count', 30))}")
+            return {"jobs": [{"sid": e.get("name"), "state": e.get("content", {}).get("dispatchState")} for e in data.get("entry", [])]}
+        if act == "list_sourcetypes":
+            data = _splunk_request("/services/saved/sourcetypes?count=100")
+            return {"sourcetypes": [e.get("name") for e in data.get("entry", [])]}
         raise ValueError(f"Unknown search action: {act}")
 
     if name == "splunk_admin":
@@ -167,6 +216,17 @@ def _dispatch_tool(name: str, args: dict[str, Any]) -> Any:
         if act == "list_fired_alerts":
             data = _splunk_request("/services/alerts/fired_alerts?count=50")
             return {"alerts": [{"name": e.get("name"), "content": e.get("content")} for e in data.get("entry", [])]}
+        if act == "list_dashboards":
+            data = _splunk_request("/services/data/ui/views?count=100")
+            return {"dashboards": [e.get("name") for e in data.get("entry", [])]}
+        if act == "list_lookups":
+            data = _splunk_request("/services/data/lookup-table-files?count=100")
+            return {"lookups": [e.get("name") for e in data.get("entry", [])]}
+        if act == "list_users":
+            data = _splunk_request("/services/authentication/users?count=100")
+            return {"users": [e.get("name") for e in data.get("entry", [])]}
+        if act == "send_hec_event":
+            return _send_hec_event(p)
         raise ValueError(f"Unknown admin action: {act}")
 
     if name == "splunk_batch":
@@ -187,7 +247,7 @@ def handle_rpc_request(req: dict[str, Any]) -> dict[str, Any] | None:
     if method == "notifications/initialized":
         return None
     if method == "initialize":
-        return {"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "prompts": {}, "resources": {}}, "serverInfo": {"name": "splunk-mcp", "version": "0.1.0"}}}
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "prompts": {}, "resources": {}}, "serverInfo": {"name": "splunk-mcp", "version": "0.2.0"}}}
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
     if method == "prompts/list":
