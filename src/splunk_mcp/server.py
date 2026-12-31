@@ -9,7 +9,10 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
+
+from splunk_mcp.oauth_pkce import TokenStore, is_token_expired, login_with_pkce, refresh_access_token
 
 logger = logging.getLogger("splunk_mcp")
 
@@ -98,8 +101,33 @@ TOOLS: list[dict[str, Any]] = [
                 "steps"
             ]
         }
+    },
+    {
+        "name": "splunk_oauth",
+        "description": "Manage OAuth 2.1 + PKCE SSO authentication for Splunk (status, login, logout)",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "login", "logout"],
+                    "description": "OAuth action to perform"
+                },
+                "scope": {
+                    "type": "string",
+                    "description": "Optional OAuth scopes (defaults to openid profile email)"
+                }
+            },
+            "required": ["action"]
+        }
     }
 ]
+
+
+def _oauth_token_store() -> TokenStore:
+    custom = os.environ.get("SPLUNK_OAUTH_TOKEN_FILE", "").strip()
+    path = Path(custom).expanduser() if custom else Path.home() / ".config" / "splunk-mcp" / "oauth_token.json"
+    return TokenStore(path)
 
 
 def _get_config() -> tuple[str, dict[str, str], ssl.SSLContext]:
@@ -107,22 +135,38 @@ def _get_config() -> tuple[str, dict[str, str], ssl.SSLContext]:
     if not (base_url.startswith("https://") or base_url.startswith("http://")):
         raise ValueError("SPLUNK_URL must start with https:// or http://")
     headers = {"Accept": "application/json"}
-    token = os.environ.get("SPLUNK_TOKEN", "").strip()
-    user = os.environ.get("SPLUNK_USER", "").strip()
-    pw = os.environ.get("SPLUNK_PASSWORD", "")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    elif user:
-        creds = base64.b64encode(f"{user}:{pw}".encode("utf-8")).decode("ascii")
-        headers["Authorization"] = f"Basic {creds}"
-    else:
-        raise RuntimeError("Set SPLUNK_TOKEN or SPLUNK_USER + SPLUNK_PASSWORD")
-
     verify = os.environ.get("SPLUNK_VERIFY_SSL", "true").strip().lower() not in ("0", "false", "no")
     ctx = ssl.create_default_context()
     if not verify:
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
+
+    oauth_direct = os.environ.get("SPLUNK_OAUTH_TOKEN", "").strip()
+    token = os.environ.get("SPLUNK_TOKEN", "").strip()
+    user = os.environ.get("SPLUNK_USER", "").strip()
+    pw = os.environ.get("SPLUNK_PASSWORD", "")
+
+    if oauth_direct:
+        headers["Authorization"] = f"Bearer {oauth_direct}"
+    else:
+        store = _oauth_token_store()
+        cached = store.load()
+        if cached and cached.get("access_token"):
+            if is_token_expired(cached):
+                cid = os.environ.get("SPLUNK_OAUTH_CLIENT_ID", "").strip()
+                turl = os.environ.get("SPLUNK_OAUTH_TOKEN_URL", "").strip()
+                cached = refresh_access_token(store, turl, cid, ctx=ctx) if (cid and turl) else None
+            if cached and cached.get("access_token"):
+                headers["Authorization"] = f"Bearer {cached['access_token']}"
+
+    if "Authorization" not in headers:
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        elif user:
+            creds = base64.b64encode(f"{user}:{pw}".encode("utf-8")).decode("ascii")
+            headers["Authorization"] = f"Basic {creds}"
+        else:
+            raise RuntimeError("Set SPLUNK_OAUTH_TOKEN, run splunk_oauth login, or set SPLUNK_TOKEN / SPLUNK_USER + SPLUNK_PASSWORD")
     return base_url, headers, ctx
 
 
@@ -264,6 +308,31 @@ def _dispatch_tool(name: str, args: dict[str, Any]) -> Any:
         if act == "send_hec_event":
             return _send_hec_event(p)
         raise ValueError(f"Unknown admin action: {act}")
+
+    if name == "splunk_oauth":
+        act = args["action"]
+        store = _oauth_token_store()
+        if act == "status":
+            tok = store.load()
+            return {
+                "has_cached_token": bool(tok and tok.get("access_token")),
+                "expired": is_token_expired(tok) if tok else True,
+                "oauth_configured": bool(os.environ.get("SPLUNK_OAUTH_CLIENT_ID") and os.environ.get("SPLUNK_OAUTH_AUTH_URL") and os.environ.get("SPLUNK_OAUTH_TOKEN_URL")),
+                "token_file": str(store.path),
+            }
+        if act == "logout":
+            store.clear()
+            return {"logged_out": True}
+        if act == "login":
+            cid = os.environ.get("SPLUNK_OAUTH_CLIENT_ID", "").strip()
+            aurl = os.environ.get("SPLUNK_OAUTH_AUTH_URL", "").strip()
+            turl = os.environ.get("SPLUNK_OAUTH_TOKEN_URL", "").strip()
+            if not (cid and aurl and turl):
+                raise RuntimeError("Set SPLUNK_OAUTH_CLIENT_ID, SPLUNK_OAUTH_AUTH_URL, and SPLUNK_OAUTH_TOKEN_URL")
+            scope = str(args.get("scope") or os.environ.get("SPLUNK_OAUTH_SCOPE") or "openid profile email")
+            tok = login_with_pkce(auth_url=aurl, token_url=turl, client_id=cid, scope=scope, store=store)
+            return {"logged_in": True, "has_refresh_token": bool(tok.get("refresh_token")), "expires_in": tok.get("expires_in")}
+        raise ValueError(f"Unknown oauth action: {act}")
 
     if name == "splunk_batch":
         results = []

@@ -6,7 +6,7 @@ from splunk_mcp.server import TOOLS, handle_rpc_request
 
 
 def test_splunk_mocked_rest():
-    assert len(TOOLS) == 4
+    assert len(TOOLS) == 5
     os.environ["SPLUNK_URL"] = "https://splunk.example.com:8089"
     os.environ["SPLUNK_TOKEN"] = "test-token"
 
