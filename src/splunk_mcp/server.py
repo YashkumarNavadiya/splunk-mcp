@@ -148,6 +148,11 @@ def _get_config() -> tuple[str, dict[str, str], ssl.SSLContext]:
 
     if oauth_direct:
         headers["Authorization"] = f"Bearer {oauth_direct}"
+    elif token:
+        headers["Authorization"] = f"Bearer {token}"
+    elif user:
+        creds = base64.b64encode(f"{user}:{pw}".encode("utf-8")).decode("ascii")
+        headers["Authorization"] = f"Basic {creds}"
     else:
         store = _oauth_token_store()
         cached = store.load()
@@ -160,13 +165,7 @@ def _get_config() -> tuple[str, dict[str, str], ssl.SSLContext]:
                 headers["Authorization"] = f"Bearer {cached['access_token']}"
 
     if "Authorization" not in headers:
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        elif user:
-            creds = base64.b64encode(f"{user}:{pw}".encode("utf-8")).decode("ascii")
-            headers["Authorization"] = f"Basic {creds}"
-        else:
-            raise RuntimeError("Set SPLUNK_OAUTH_TOKEN, run splunk_oauth login, or set SPLUNK_TOKEN / SPLUNK_USER + SPLUNK_PASSWORD")
+        raise RuntimeError("Set SPLUNK_TOKEN / SPLUNK_USER + SPLUNK_PASSWORD, or SPLUNK_OAUTH_TOKEN / run splunk_oauth login")
     return base_url, headers, ctx
 
 

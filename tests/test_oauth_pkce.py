@@ -44,7 +44,8 @@ def test_token_refresh_and_dual_auth_priority(tmp_path: Path):
             "SPLUNK_OAUTH_TOKEN_FILE": str(tok_file),
             "SPLUNK_OAUTH_CLIENT_ID": "cid-1",
             "SPLUNK_OAUTH_TOKEN_URL": "https://sso.example.com/token",
-            "SPLUNK_TOKEN": "fallback-static",
+            "SPLUNK_TOKEN": "",
+            "SPLUNK_USER": "",
         },
         clear=False,
     ):
