@@ -15,7 +15,51 @@
       "version": "0.2.0",
       "transport": {
         "type": "stdio"
-      }
+      },
+      "environmentVariables": [
+        {
+          "name": "SPLUNK_HEC_TOKEN",
+          "description": "Configuration value for SPLUNK_HEC_TOKEN",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "SPLUNK_HEC_URL",
+          "description": "Configuration value for SPLUNK_HEC_URL",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "SPLUNK_PASSWORD",
+          "description": "Configuration value for SPLUNK_PASSWORD",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "SPLUNK_TOKEN",
+          "description": "Configuration value for SPLUNK_TOKEN",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "SPLUNK_URL",
+          "description": "Configuration value for SPLUNK_URL",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "SPLUNK_USER",
+          "description": "Configuration value for SPLUNK_USER",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "SPLUNK_VERIFY_SSL",
+          "description": "Configuration value for SPLUNK_VERIFY_SSL",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
     }
   ]
 }

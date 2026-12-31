@@ -14,55 +14,91 @@ from typing import Any
 logger = logging.getLogger("splunk_mcp")
 
 
-def _tool(name: str, description: str, properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
-    schema: dict[str, Any] = {"type": "object", "properties": properties}
-    if required:
-        schema["required"] = required
-    return {"name": name, "description": description, "inputSchema": schema}
-
-
 TOOLS: list[dict[str, Any]] = [
-    _tool("splunk_status", "Check Splunk REST API connectivity and server info", {}),
-    _tool(
-        "splunk_search",
-        "Run SPL queries & manage jobs: oneshot, create_job, job_status, job_results, cancel_job, list_jobs, list_sourcetypes",
-        {
-            "action": {
-                "type": "string",
-                "enum": ["oneshot", "create_job", "job_status", "job_results", "cancel_job", "list_jobs", "list_sourcetypes"],
+    {
+        "name": "splunk_status",
+        "description": "Check Splunk REST API connectivity and server info",
+        "inputSchema": {
+            "type": "object",
+            "properties": {}
+        }
+    },
+    {
+        "name": "splunk_search",
+        "description": "Run SPL queries & manage jobs: oneshot, create_job, job_status, job_results, cancel_job, list_jobs, list_sourcetypes",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "oneshot",
+                        "create_job",
+                        "job_status",
+                        "job_results",
+                        "cancel_job",
+                        "list_jobs",
+                        "list_sourcetypes"
+                    ]
+                },
+                "params": {
+                    "type": "object",
+                    "default": {}
+                }
             },
-            "params": {"type": "object", "default": {}},
-        },
-        ["action"],
-    ),
-    _tool(
-        "splunk_admin",
-        "Admin, alerts, dashboards & HEC: list_indexes, list_saved_searches, run_saved_search, list_apps, list_fired_alerts, list_dashboards, list_lookups, list_users, send_hec_event",
-        {
-            "action": {
-                "type": "string",
-                "enum": [
-                    "list_indexes",
-                    "list_saved_searches",
-                    "run_saved_search",
-                    "list_apps",
-                    "list_fired_alerts",
-                    "list_dashboards",
-                    "list_lookups",
-                    "list_users",
-                    "send_hec_event",
-                ],
+            "required": [
+                "action"
+            ]
+        }
+    },
+    {
+        "name": "splunk_admin",
+        "description": "Admin, alerts, dashboards & HEC: list_indexes, list_saved_searches, run_saved_search, list_apps, list_fired_alerts, list_dashboards, list_lookups, list_users, send_hec_event",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "list_indexes",
+                        "list_saved_searches",
+                        "run_saved_search",
+                        "list_apps",
+                        "list_fired_alerts",
+                        "list_dashboards",
+                        "list_lookups",
+                        "list_users",
+                        "send_hec_event"
+                    ]
+                },
+                "params": {
+                    "type": "object",
+                    "default": {}
+                }
             },
-            "params": {"type": "object", "default": {}},
-        },
-        ["action"],
-    ),
-    _tool(
-        "splunk_batch",
-        "Execute multiple splunk_search or splunk_admin steps in one MCP call",
-        {"steps": {"type": "array", "items": {"type": "object"}}},
-        ["steps"],
-    ),
+            "required": [
+                "action"
+            ]
+        }
+    },
+    {
+        "name": "splunk_batch",
+        "description": "Execute multiple splunk_search or splunk_admin steps in one MCP call",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                }
+            },
+            "required": [
+                "steps"
+            ]
+        }
+    }
 ]
 
 
