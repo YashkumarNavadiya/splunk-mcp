@@ -16,5 +16,10 @@ dependencies = []
 [project.scripts]
 splunk-mcp = "splunk_mcp.server:main"
 
+[project.urls]
+Homepage = "https://mcprush.com/yashkumarnavadiya/splunk-mcp"
+Repository = "https://github.com/YashkumarNavadiya/splunk-mcp"
+Issues = "https://github.com/YashkumarNavadiya/splunk-mcp/issues"
+
 [tool.setuptools.packages.find]
 where = ["src"]
